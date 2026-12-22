@@ -1,12 +1,10 @@
 name: Build Notepad Next
 
 on:
-  workflow_dispatch: 
+  workflow_dispatch:
   push:
-    branches:
-      - master
     tags:
-      - '*'
+      - 'v*'
   pull_request:
 
 env:
@@ -18,10 +16,87 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Windows x64 only, Qt 6.8 (matches the PR's tested Windows dark-mode fixes)
+          # ─── Windows ───────────────────────────────────────────────
+          - os: windows-2022
+            platform: windows
+            qt_version: "6.5"
           - os: windows-2022
             platform: windows
             qt_version: "6.8"
+          - os: windows-2022
+            platform: windows
+            qt_version: "6.10"
+
+          # ─── Windows (ARM) ─────────────────────────────────────────
+          - os: windows-11-arm
+            platform: windows
+            qt_version: "6.8"
+            qt_arch: win64_msvc2022_arm64
+            vs_arch: arm64
+            artifact_suffix: -arm64
+          - os: windows-11-arm
+            platform: windows
+            qt_version: "6.10"
+            qt_arch: win64_msvc2022_arm64
+            vs_arch: arm64
+            artifact_suffix: -arm64
+
+          # ─── Linux ─────────────────────────────────────────────────
+          - os: ubuntu-24.04
+            platform: linux
+            qt_version: "6.5"
+          - os: ubuntu-24.04
+            platform: linux
+            qt_version: "6.8"
+          - os: ubuntu-24.04
+            platform: linux
+            qt_version: "6.10"
+
+          # ─── macOS Intel (x64) ─────────────────────────────────────
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+            cmake_arch: x86_64
+            qt_arch: clang_64
+            qt_version: "6.5"
+            deployment_target: "11.0"
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+            cmake_arch: x86_64
+            qt_arch: clang_64
+            qt_version: "6.8"
+            deployment_target: "12.0"
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+            cmake_arch: x86_64
+            qt_arch: clang_64
+            qt_version: "6.10"
+            deployment_target: "13.0"
+
+          # ─── macOS Apple Silicon (arm64) ───────────────────────────
+          - os: macos-15
+            platform: mac
+            arch: arm64
+            cmake_arch: arm64
+            qt_arch: clang_64
+            qt_version: "6.5"
+            deployment_target: "12.0"
+          - os: macos-15
+            platform: mac
+            arch: arm64
+            cmake_arch: arm64
+            qt_arch: clang_64
+            qt_version: "6.8"
+            deployment_target: "13.0"
+          - os: macos-26
+            platform: mac
+            arch: arm64
+            cmake_arch: arm64
+            qt_arch: clang_64
+            qt_version: "6.10"
+            deployment_target: "14.0"
 
     runs-on: ${{ matrix.os }}
 
@@ -136,57 +211,64 @@ jobs:
             ${{ github.workspace }}/build/NotepadNext*.AppImage.zsync
 
   github:
-    name: Draft GitHub Release
+    name: Publish GitHub Release
     runs-on: ubuntu-latest
     needs: [build]
-    if: github.repository == 'dail8859/NotepadNext' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      QT_RELEASE_VER: 6.5
+      QT_WIN64_RELEASE_VER: 6.8
       QT_ARM64_RELEASE_VER: 6.8
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - name: Create Draft Release
-        run: |
-          gh release create ${{ github.ref_name }} --title ${{ github.ref_name }} --generate-notes --draft
-
       - name: Download all artifacts
         uses: actions/download-artifact@v8
 
-      - name: Upload Windows Installer
+      - name: Prepare release assets
         run: |
-          gh release upload ${{ github.ref_name }} NotepadNext-Windows-Qt$QT_RELEASE_VER-Installer/NotepadNext-${{ github.ref_name }}-Installer.exe
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p release-assets
 
-      - name: Upload Windows Zip
-        run: |
-          cd NotepadNext-Windows-Qt$QT_RELEASE_VER-Zip/
-          zip -r ../NotepadNext-${{ github.ref_name }}-win64.zip .
-          cd ..
-          gh release upload ${{ github.ref_name }} NotepadNext-${{ github.ref_name }}-win64.zip
+          WIN_INSTALLER="$(find "NotepadNext-Windows-Qt${QT_WIN64_RELEASE_VER}-Installer" -maxdepth 1 -type f -name '*.exe' | head -n 1)"
+          test -n "$WIN_INSTALLER"
+          cp "$WIN_INSTALLER" "release-assets/NotepadNext-${TAG}-win64-Installer.exe"
+          (cd "NotepadNext-Windows-Qt${QT_WIN64_RELEASE_VER}-Zip" && zip -qr "../release-assets/NotepadNext-${TAG}-win64.zip" .)
 
-      - name: Upload Windows arm64 Installer
-        run: |
-          mv NotepadNext-Windows-Qt$QT_ARM64_RELEASE_VER-arm64-Installer/NotepadNext-${{ github.ref_name }}-Installer.exe NotepadNext-${{ github.ref_name }}-Installer-arm64.exe
-          gh release upload ${{ github.ref_name }} NotepadNext-${{ github.ref_name }}-Installer-arm64.exe
+          ARM_INSTALLER="$(find "NotepadNext-Windows-Qt${QT_ARM64_RELEASE_VER}-arm64-Installer" -maxdepth 1 -type f -name '*.exe' | head -n 1)"
+          test -n "$ARM_INSTALLER"
+          cp "$ARM_INSTALLER" "release-assets/NotepadNext-${TAG}-win64-arm64-Installer.exe"
+          (cd "NotepadNext-Windows-Qt${QT_ARM64_RELEASE_VER}-arm64-Zip" && zip -qr "../release-assets/NotepadNext-${TAG}-win64-arm64.zip" .)
 
-      - name: Upload Windows arm64 Zip
-        run: |
-          cd NotepadNext-Windows-Qt$QT_ARM64_RELEASE_VER-arm64-Zip/
-          zip -r ../NotepadNext-${{ github.ref_name }}-win64-arm64.zip .
-          cd ..
-          gh release upload ${{ github.ref_name }} NotepadNext-${{ github.ref_name }}-win64-arm64.zip
+          LINUX_APPIMAGE="$(find "NotepadNext-Linux-Qt${QT_RELEASE_VER}-AppImage" -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
+          test -n "$LINUX_APPIMAGE"
+          cp "$LINUX_APPIMAGE" "release-assets/NotepadNext-${TAG}-x86_64.AppImage"
+          if [ -f "${LINUX_APPIMAGE}.zsync" ]; then
+            cp "${LINUX_APPIMAGE}.zsync" "release-assets/NotepadNext-${TAG}-x86_64.AppImage.zsync"
+          fi
 
-      - name: Upload Linux AppImage
-        run: |
-          gh release upload ${{ github.ref_name }} NotepadNext-Linux-Qt$QT_RELEASE_VER-AppImage/NotepadNext-${{ github.ref_name }}-x86_64.AppImage
-          gh release upload ${{ github.ref_name }} NotepadNext-Linux-Qt$QT_RELEASE_VER-AppImage/NotepadNext-${{ github.ref_name }}-x86_64.AppImage.zsync
+          MAC_X64="$(find "NotepadNext-macOS-x64-Qt${QT_RELEASE_VER}" -maxdepth 1 -type f -name '*.dmg' | head -n 1)"
+          test -n "$MAC_X64"
+          cp "$MAC_X64" "release-assets/NotepadNext-${TAG}-macOS-x64.dmg"
 
-      - name: Upload macOS App (Intel x64)
-        run: |
-          gh release upload ${{ github.ref_name }} NotepadNext-macOS-x64-Qt${QT_RELEASE_VER}/NotepadNext-${{ github.ref_name }}.dmg
+          MAC_ARM64="$(find "NotepadNext-macOS-arm64-Qt${QT_RELEASE_VER}" -maxdepth 1 -type f -name '*.dmg' | head -n 1)"
+          test -n "$MAC_ARM64"
+          cp "$MAC_ARM64" "release-assets/NotepadNext-${TAG}-macOS-arm64.dmg"
 
-      - name: Upload macOS App (Apple Silicon arm64)
+          ls -lh release-assets
+
+      - name: Publish Release
         run: |
-          gh release upload ${{ github.ref_name }} NotepadNext-macOS-arm64-Qt${QT_RELEASE_VER}/NotepadNext-${{ github.ref_name }}.dmg
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" \
+            --title "Notepad Next 0.15 + Dark Mode (${TAG})" \
+            --generate-notes \
+            --latest \
+            release-assets/*
