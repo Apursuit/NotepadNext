@@ -90,7 +90,7 @@ jobs:
             qt_arch: clang_64
             qt_version: "6.8"
             deployment_target: "13.0"
-          - os: macos-26
+          - os: macos-15
             platform: mac
             arch: arm64
             cmake_arch: arm64
