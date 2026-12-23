@@ -1,0 +1,78 @@
+name: Publish Release From Existing Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run ID containing the build artifacts
+        required: true
+        type: string
+      tag:
+        description: Release tag to create
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      QT_RELEASE_VER: 6.5
+      QT_WIN64_RELEASE_VER: 6.8
+      QT_ARM64_RELEASE_VER: 6.8
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+
+          WIN_INSTALLER="$(find "NotepadNext-Windows-Qt${QT_WIN64_RELEASE_VER}-Installer" -maxdepth 1 -type f -name '*.exe' | head -n 1)"
+          test -n "$WIN_INSTALLER"
+          cp "$WIN_INSTALLER" "release-assets/NotepadNext-${TAG}-win64-Installer.exe"
+          (cd "NotepadNext-Windows-Qt${QT_WIN64_RELEASE_VER}-Zip" && zip -qr "../release-assets/NotepadNext-${TAG}-win64.zip" .)
+
+          ARM_INSTALLER="$(find "NotepadNext-Windows-Qt${QT_ARM64_RELEASE_VER}-arm64-Installer" -maxdepth 1 -type f -name '*.exe' | head -n 1)"
+          test -n "$ARM_INSTALLER"
+          cp "$ARM_INSTALLER" "release-assets/NotepadNext-${TAG}-win64-arm64-Installer.exe"
+          (cd "NotepadNext-Windows-Qt${QT_ARM64_RELEASE_VER}-arm64-Zip" && zip -qr "../release-assets/NotepadNext-${TAG}-win64-arm64.zip" .)
+
+          LINUX_APPIMAGE="$(find "NotepadNext-Linux-Qt${QT_RELEASE_VER}-AppImage" -maxdepth 1 -type f -name '*.AppImage' | head -n 1)"
+          test -n "$LINUX_APPIMAGE"
+          cp "$LINUX_APPIMAGE" "release-assets/NotepadNext-${TAG}-x86_64.AppImage"
+          if [ -f "${LINUX_APPIMAGE}.zsync" ]; then
+            cp "${LINUX_APPIMAGE}.zsync" "release-assets/NotepadNext-${TAG}-x86_64.AppImage.zsync"
+          fi
+
+          MAC_X64="$(find "NotepadNext-macOS-x64-Qt${QT_RELEASE_VER}" -maxdepth 1 -type f -name '*.dmg' | head -n 1)"
+          test -n "$MAC_X64"
+          cp "$MAC_X64" "release-assets/NotepadNext-${TAG}-macOS-x64.dmg"
+
+          MAC_ARM64="$(find "NotepadNext-macOS-arm64-Qt${QT_RELEASE_VER}" -maxdepth 1 -type f -name '*.dmg' | head -n 1)"
+          test -n "$MAC_ARM64"
+          cp "$MAC_ARM64" "release-assets/NotepadNext-${TAG}-macOS-arm64.dmg"
+
+          ls -lh release-assets
+
+      - name: Publish Release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "Notepad Next 0.15 + Dark Mode (${TAG})" \
+            --generate-notes \
+            --latest \
+            release-assets/*
