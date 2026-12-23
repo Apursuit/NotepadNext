@@ -71,6 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$TAG" \
+            --repo "${GITHUB_REPOSITORY}" \
             --verify-tag \
             --title "Notepad Next 0.15 + Dark Mode (${TAG})" \
             --generate-notes \
